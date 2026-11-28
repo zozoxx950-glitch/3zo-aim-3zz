@@ -6,6 +6,7 @@ local TweenService = game:GetService("TweenService")
 local LocalPlayer = Players.LocalPlayer
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 local Camera = workspace.CurrentCamera
+local Mouse = LocalPlayer:GetMouse()
 
 local DISCORD_DISPLAY = "azozo."
 local DISCORD_URL = "https://discord.com/users/1063038830397108224"
@@ -50,6 +51,9 @@ local Dict = {
 		espMaxDist = "مدى الـ ESP (القريبين فقط)",
 		espBox = "إظهار المربع (Box)",
 		espSkeleton = "إظهار الهيكل (Skeleton)",
+		noclipToggleBtn = "اختراق الجدران (Noclip)",
+		tpToggleBtn = "انتقال بالماوس (Click TP)",
+		tpTriggerLbl = "زر الانتقال بالماوس",
 		sprintToggleBtn = "زر سرعة الركض",
 		walkSpeed = "سرعة الركض",
 		flyToggleBtn = "زر الطيران (WASD + E/Q)",
@@ -97,6 +101,9 @@ local Dict = {
 		espMaxDist = "ESP Max Distance (Nearby)",
 		espBox = "Box ESP",
 		espSkeleton = "Skeleton ESP",
+		noclipToggleBtn = "Wall Clip (Noclip)",
+		tpToggleBtn = "Mouse Teleport (Click TP)",
+		tpTriggerLbl = "Mouse Teleport Key",
 		sprintToggleBtn = "Sprint Speed Button",
 		walkSpeed = "Sprint Speed",
 		flyToggleBtn = "Flight Button (WASD + E/Q)",
@@ -130,6 +137,12 @@ local aimTrigger = {
 local aimHoldOnly = false
 local waitingKey = nil
 local waitingAimTrigger = false
+local waitingTpTrigger = false
+
+local tpTrigger = {
+	kind = "Mouse",
+	code = Enum.UserInputType.MouseButton1
+}
 
 local whitelistedUserIds = {}
 
@@ -144,16 +157,16 @@ local function isFriendWhitelisted(plr)
 	return ok and isF or false
 end
 
-local function formatTrigger()
-	if aimTrigger.kind == "Mouse" then
-		if aimTrigger.code == Enum.UserInputType.MouseButton2 then return "RightClick" end
-		if aimTrigger.code == Enum.UserInputType.MouseButton1 then return "LeftClick" end
-		if aimTrigger.code == Enum.UserInputType.MouseButton3 then return "MiddleClick" end
-		return aimTrigger.code.Name
+local function formatTriggerSpec(spec)
+	if spec.kind == "Mouse" then
+		if spec.code == Enum.UserInputType.MouseButton2 then return "RightClick" end
+		if spec.code == Enum.UserInputType.MouseButton1 then return "LeftClick" end
+		if spec.code == Enum.UserInputType.MouseButton3 then return "MiddleClick" end
+		return spec.code.Name
 	else
-		if aimTrigger.code == Enum.KeyCode.RightShift then return "RightShift" end
-		if aimTrigger.code == Enum.KeyCode.LeftShift then return "LeftShift" end
-		return aimTrigger.code.Name
+		if spec.code == Enum.KeyCode.RightShift then return "RightShift" end
+		if spec.code == Enum.KeyCode.LeftShift then return "LeftShift" end
+		return spec.code.Name
 	end
 end
 
@@ -186,6 +199,8 @@ local espMaxDistance = 120
 local espBoxEnabled = true
 local espSkeletonEnabled = true
 
+local noclipEnabled = false
+local clickTpEnabled = false
 local customWalkSpeed = 16
 local walkSpeedActive = false
 local flyEnabled = false
@@ -429,7 +444,7 @@ local function makePage()
 	sf.BorderSizePixel = 0
 	sf.ScrollBarThickness = 3
 	sf.ScrollBarImageColor3 = ACCENT
-	sf.CanvasSize = UDim2.new(0, 0, 0, 620)
+	sf.CanvasSize = UDim2.new(0, 0, 0, 660)
 	sf.Visible = false
 	sf.ZIndex = 31
 	sf.Parent = sidebar
@@ -518,7 +533,6 @@ local function addSlider(parent, key, minV, maxV, initV, suffix, onChange)
 	end)
 end
 
--- سلايدر مع كتابة أي قيمة مباشرة بالكيبورد
 local function addEditableSlider(parent, key, minV, maxV, initV, suffix, onChange)
 	local val = initV
 	local card = Instance.new("Frame")
@@ -707,6 +721,7 @@ local function addKeybindRow(labelKey, actionName)
 
 	btn.MouseButton1Click:Connect(function()
 		waitingAimTrigger = false
+		waitingTpTrigger = false
 		waitingKey = actionName
 		for _, fn in pairs(bindBtnRefreshers) do fn() end
 	end)
@@ -773,7 +788,7 @@ local function refreshAimTriggerRow()
 	if waitingAimTrigger then
 		aimTriggerBtn.Text = T("pressKey")
 	else
-		aimTriggerBtn.Text = string.format(T("keyBtn"), formatTrigger())
+		aimTriggerBtn.Text = string.format(T("keyBtn"), formatTriggerSpec(aimTrigger))
 	end
 end
 refreshAimTriggerRow()
@@ -781,6 +796,7 @@ table.insert(refreshers, refreshAimTriggerRow)
 
 aimTriggerBtn.MouseButton1Click:Connect(function()
 	waitingKey = nil
+	waitingTpTrigger = false
 	waitingAimTrigger = true
 	for _, fn in pairs(bindBtnRefreshers) do fn() end
 	refreshAimTriggerRow()
@@ -1012,7 +1028,64 @@ addToggle(pageEsp, "espSkeleton", true, Color3.fromRGB(65, 105, 225), function(v
 	espSkeletonEnabled = v
 end)
 
--- === صفحة اللاعب (أزرار مستقلة للركض والطيران + حد 1000 + كتابة من الكيبورد) ===
+-- === صفحة اللاعب ===
+addToggle(pagePlayer, "noclipToggleBtn", false, Color3.fromRGB(52, 125, 225), function(v)
+	noclipEnabled = v
+end)
+
+addToggle(pagePlayer, "tpToggleBtn", false, Color3.fromRGB(52, 125, 225), function(v)
+	clickTpEnabled = v
+end)
+
+local tpTriggerRow = Instance.new("Frame")
+tpTriggerRow.Size = UDim2.new(1, -4, 0, 35)
+tpTriggerRow.BackgroundColor3 = Color3.fromRGB(19, 25, 40)
+tpTriggerRow.ZIndex = 32
+tpTriggerRow.Parent = pagePlayer
+Instance.new("UICorner", tpTriggerRow).CornerRadius = UDim.new(0, 10)
+
+local tpTriggerLbl = Instance.new("TextLabel")
+tpTriggerLbl.Size = UDim2.new(0.55, -8, 1, 0)
+tpTriggerLbl.Position = UDim2.new(0, 10, 0, 0)
+tpTriggerLbl.BackgroundTransparency = 1
+tpTriggerLbl.TextColor3 = Color3.fromRGB(238, 244, 252)
+tpTriggerLbl.Font = Enum.Font.GothamSemibold
+tpTriggerLbl.TextSize = 11
+tpTriggerLbl.TextXAlignment = Enum.TextXAlignment.Left
+tpTriggerLbl.ZIndex = 33
+tpTriggerLbl.Parent = tpTriggerRow
+
+local tpTriggerBtn = Instance.new("TextButton")
+tpTriggerBtn.Size = UDim2.new(0.42, 0, 0, 25)
+tpTriggerBtn.Position = UDim2.new(0.56, 0, 0.5, -12.5)
+tpTriggerBtn.BackgroundColor3 = Color3.fromRGB(52, 125, 225)
+tpTriggerBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+tpTriggerBtn.Font = Enum.Font.GothamBold
+tpTriggerBtn.TextSize = 10
+tpTriggerBtn.ZIndex = 33
+tpTriggerBtn.Parent = tpTriggerRow
+Instance.new("UICorner", tpTriggerBtn).CornerRadius = UDim.new(0, 8)
+
+local function refreshTpTriggerRow()
+	tpTriggerLbl.Text = T("tpTriggerLbl")
+	if waitingTpTrigger then
+		tpTriggerBtn.Text = T("pressKey")
+	else
+		tpTriggerBtn.Text = string.format(T("keyBtn"), formatTriggerSpec(tpTrigger))
+	end
+end
+refreshTpTriggerRow()
+table.insert(refreshers, refreshTpTriggerRow)
+
+tpTriggerBtn.MouseButton1Click:Connect(function()
+	waitingKey = nil
+	waitingAimTrigger = false
+	waitingTpTrigger = true
+	for _, fn in pairs(bindBtnRefreshers) do fn() end
+	refreshAimTriggerRow()
+	refreshTpTriggerRow()
+end)
+
 addToggle(pagePlayer, "sprintToggleBtn", false, Color3.fromRGB(52, 125, 225), function(v)
 	walkSpeedActive = v
 end)
@@ -1111,6 +1184,17 @@ openBtn.MouseButton1Click:Connect(function()
 	sidebar.Visible = not sidebar.Visible
 end)
 
+local function teleportToMouse()
+	local char = LocalPlayer.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	if not hrp or not Mouse or not Mouse.Hit then return end
+	local destPos = Mouse.Hit.Position + Vector3.new(0, 3, 0)
+	pcall(function()
+		char:PivotTo(CFrame.new(destPos, destPos + Camera.CFrame.LookVector))
+		hrp.AssemblyLinearVelocity = Vector3.zero
+	end)
+end
+
 UserInputService.InputBegan:Connect(function(inp, gp)
 	if waitingAimTrigger then
 		if inp.UserInputType == Enum.UserInputType.Keyboard then
@@ -1128,6 +1212,32 @@ UserInputService.InputBegan:Connect(function(inp, gp)
 		end
 	end
 
+	if waitingTpTrigger then
+		if inp.UserInputType == Enum.UserInputType.Keyboard then
+			tpTrigger.kind = "Key"
+			tpTrigger.code = inp.KeyCode
+			waitingTpTrigger = false
+			refreshTpTriggerRow()
+			return
+		elseif inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.MouseButton2 or inp.UserInputType == Enum.UserInputType.MouseButton3 then
+			tpTrigger.kind = "Mouse"
+			tpTrigger.code = inp.UserInputType
+			waitingTpTrigger = false
+			refreshTpTriggerRow()
+			return
+		end
+	end
+
+	if gp or UserInputService:GetFocusedTextBox() then return end
+
+	if clickTpEnabled then
+		if tpTrigger.kind == "Mouse" and inp.UserInputType == tpTrigger.code then
+			teleportToMouse()
+		elseif tpTrigger.kind == "Key" and inp.UserInputType == Enum.UserInputType.Keyboard and inp.KeyCode == tpTrigger.code then
+			teleportToMouse()
+		end
+	end
+
 	if inp.UserInputType ~= Enum.UserInputType.Keyboard then return end
 
 	if waitingKey then
@@ -1136,8 +1246,6 @@ UserInputService.InputBegan:Connect(function(inp, gp)
 		for _, fn in pairs(bindBtnRefreshers) do fn() end
 		return
 	end
-
-	if gp or UserInputService:GetFocusedTextBox() then return end
 
 	if inp.KeyCode == binds.HideMenu then
 		if not openBtn.Visible then
@@ -1379,6 +1487,14 @@ RunService.Stepped:Connect(function()
 	local char = LocalPlayer.Character
 	local hum = char and char:FindFirstChildWhichIsA("Humanoid")
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+
+	if noclipEnabled and char then
+		for _, part in ipairs(char:GetDescendants()) do
+			if part:IsA("BasePart") and part.CanCollide then
+				part.CanCollide = false
+			end
+		end
+	end
 
 	if hum and walkSpeedActive and not flyEnabled then
 		hum.WalkSpeed = customWalkSpeed
