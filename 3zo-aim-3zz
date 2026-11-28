@@ -50,9 +50,11 @@ local Dict = {
 		espMaxDist = "مدى الـ ESP (القريبين فقط)",
 		espBox = "إظهار المربع (Box)",
 		espSkeleton = "إظهار الهيكل (Skeleton)",
+		walkSpeedToggle = "تفعيل سرعة اللاعب (بدل سرعة اللعبة)",
 		walkSpeed = "سرعة اللاعب",
 		flyToggle = "طيران اللاعب (WASD + E/Q)",
 		flySpeed = "سرعة الطيران",
+		typeValueHint = "اكتب رقم...",
 		bindHideMenu = "زر إغلاق/فتح المنيو",
 		bindFly = "زر تشغيل/إيقاف الطيران",
 		pressKey = "اضغط زر/ماوس...",
@@ -95,9 +97,11 @@ local Dict = {
 		espMaxDist = "ESP Max Distance (Nearby)",
 		espBox = "Box ESP",
 		espSkeleton = "Skeleton ESP",
+		walkSpeedToggle = "Custom Speed (Else Game Speed)",
 		walkSpeed = "Player Speed",
 		flyToggle = "Player Flight (WASD + E/Q)",
 		flySpeed = "Flight Speed",
+		typeValueHint = "Type number...",
 		bindHideMenu = "Menu Toggle Key",
 		bindFly = "Flight Toggle Key",
 		pressKey = "Press key/mouse...",
@@ -514,6 +518,106 @@ local function addSlider(parent, key, minV, maxV, initV, suffix, onChange)
 	end)
 end
 
+-- سلايدر مع إمكانية كتابة القيمة مباشرة بالكيبورد
+local function addEditableSlider(parent, key, minV, maxV, initV, suffix, onChange)
+	local val = initV
+	local card = Instance.new("Frame")
+	card.Size = UDim2.new(1, -4, 0, 52)
+	card.BackgroundColor3 = Color3.fromRGB(19, 25, 40)
+	card.ZIndex = 32
+	card.Parent = parent
+	Instance.new("UICorner", card).CornerRadius = UDim.new(0, 10)
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(0.66, -12, 0, 20)
+	lbl.Position = UDim2.new(0, 9, 0, 3)
+	lbl.BackgroundTransparency = 1
+	lbl.TextColor3 = Color3.fromRGB(238, 244, 252)
+	lbl.Font = Enum.Font.GothamSemibold
+	lbl.TextSize = 11
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.ZIndex = 33
+	lbl.Parent = card
+
+	local inputBox = Instance.new("TextBox")
+	inputBox.Size = UDim2.new(0.3, 0, 0, 20)
+	inputBox.Position = UDim2.new(0.68, 0, 0, 3)
+	inputBox.BackgroundColor3 = Color3.fromRGB(14, 19, 31)
+	inputBox.TextColor3 = ACCENT_BRIGHT
+	inputBox.Font = Enum.Font.GothamBold
+	inputBox.TextSize = 10
+	inputBox.ClearTextOnFocus = true
+	inputBox.PlaceholderText = T("typeValueHint")
+	inputBox.Text = tostring(val)
+	inputBox.ZIndex = 34
+	inputBox.Parent = card
+	Instance.new("UICorner", inputBox).CornerRadius = UDim.new(0, 6)
+
+	local track = Instance.new("TextButton")
+	track.Size = UDim2.new(1, -18, 0, 9)
+	track.Position = UDim2.new(0, 9, 0, 32)
+	track.BackgroundColor3 = Color3.fromRGB(35, 46, 70)
+	track.Text = ""
+	track.ZIndex = 33
+	track.Parent = card
+	Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
+
+	local fill = Instance.new("Frame")
+	fill.BackgroundColor3 = ACCENT
+	fill.ZIndex = 34
+	fill.Parent = track
+	Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
+
+	local function syncVisuals(newVal)
+		val = math.clamp(math.floor(newVal), minV, maxV)
+		lbl.Text = string.format("%s: %d%s", T(key), val, suffix or "")
+		inputBox.PlaceholderText = T("typeValueHint")
+		if not inputBox:IsFocused() then
+			inputBox.Text = tostring(val)
+		end
+		local alpha = (maxV > minV) and math.clamp((val - minV) / (maxV - minV), 0, 1) or 0
+		fill.Size = UDim2.new(alpha, 0, 1, 0)
+	end
+
+	syncVisuals(val)
+	table.insert(refreshers, function() syncVisuals(val) end)
+
+	inputBox.FocusLost:Connect(function()
+		local num = tonumber(inputBox.Text)
+		if num then
+			syncVisuals(num)
+			onChange(val)
+		else
+			syncVisuals(val)
+		end
+	end)
+
+	local sliding = false
+	local function setFromX(x)
+		local alpha = math.clamp((x - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1)
+		local picked = math.floor(minV + alpha * (maxV - minV))
+		syncVisuals(picked)
+		onChange(val)
+	end
+
+	track.InputBegan:Connect(function(inp)
+		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+			sliding = true
+			setFromX(inp.Position.X)
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(inp)
+		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+			sliding = false
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(inp)
+		if sliding and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+			setFromX(inp.Position.X)
+		end
+	end)
+end
+
 local function addBtn(parent, key, bgColor, onClick)
 	local b = Instance.new("TextButton")
 	b.Size = UDim2.new(1, -4, 0, 35)
@@ -909,16 +1013,19 @@ addToggle(pageEsp, "espSkeleton", true, Color3.fromRGB(65, 105, 225), function(v
 end)
 
 -- === صفحة اللاعب ===
-addSlider(pagePlayer, "walkSpeed", 16, 150, 16, "", function(v)
+addToggle(pagePlayer, "walkSpeedToggle", false, Color3.fromRGB(52, 125, 225), function(v)
+	walkSpeedActive = v
+end)
+
+addEditableSlider(pagePlayer, "walkSpeed", 16, 500, 16, "", function(v)
 	customWalkSpeed = v
-	walkSpeedActive = (v > 16)
 end)
 
 local setFlyState = addToggle(pagePlayer, "flyToggle", false, Color3.fromRGB(52, 125, 225), function(v)
 	flyEnabled = v
 end)
 
-addSlider(pagePlayer, "flySpeed", 10, 250, 60, "", function(v)
+addEditableSlider(pagePlayer, "flySpeed", 10, 1000, 60, "", function(v)
 	flySpeedVal = v
 end)
 
@@ -1275,8 +1382,6 @@ RunService.Stepped:Connect(function()
 
 	if hum and walkSpeedActive and not flyEnabled then
 		hum.WalkSpeed = customWalkSpeed
-	elseif hum and not walkSpeedActive and not flyEnabled and hum.WalkSpeed > 16 then
-		hum.WalkSpeed = 16
 	end
 
 	if flyEnabled and char and hrp and hum then
