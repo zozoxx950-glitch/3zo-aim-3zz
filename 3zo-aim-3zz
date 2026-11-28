@@ -50,9 +50,9 @@ local Dict = {
 		espMaxDist = "مدى الـ ESP (القريبين فقط)",
 		espBox = "إظهار المربع (Box)",
 		espSkeleton = "إظهار الهيكل (Skeleton)",
-		walkSpeedToggle = "تفعيل سرعة اللاعب (بدل سرعة اللعبة)",
-		walkSpeed = "سرعة اللاعب",
-		flyToggle = "طيران اللاعب (WASD + E/Q)",
+		sprintToggleBtn = "زر سرعة الركض",
+		walkSpeed = "سرعة الركض",
+		flyToggleBtn = "زر الطيران (WASD + E/Q)",
 		flySpeed = "سرعة الطيران",
 		typeValueHint = "اكتب رقم...",
 		bindHideMenu = "زر إغلاق/فتح المنيو",
@@ -97,9 +97,9 @@ local Dict = {
 		espMaxDist = "ESP Max Distance (Nearby)",
 		espBox = "Box ESP",
 		espSkeleton = "Skeleton ESP",
-		walkSpeedToggle = "Custom Speed (Else Game Speed)",
-		walkSpeed = "Player Speed",
-		flyToggle = "Player Flight (WASD + E/Q)",
+		sprintToggleBtn = "Sprint Speed Button",
+		walkSpeed = "Sprint Speed",
+		flyToggleBtn = "Flight Button (WASD + E/Q)",
 		flySpeed = "Flight Speed",
 		typeValueHint = "Type number...",
 		bindHideMenu = "Menu Toggle Key",
@@ -518,7 +518,7 @@ local function addSlider(parent, key, minV, maxV, initV, suffix, onChange)
 	end)
 end
 
--- سلايدر مع إمكانية كتابة القيمة مباشرة بالكيبورد
+-- سلايدر مع كتابة أي قيمة مباشرة بالكيبورد
 local function addEditableSlider(parent, key, minV, maxV, initV, suffix, onChange)
 	local val = initV
 	local card = Instance.new("Frame")
@@ -529,7 +529,7 @@ local function addEditableSlider(parent, key, minV, maxV, initV, suffix, onChang
 	Instance.new("UICorner", card).CornerRadius = UDim.new(0, 10)
 
 	local lbl = Instance.new("TextLabel")
-	lbl.Size = UDim2.new(0.66, -12, 0, 20)
+	lbl.Size = UDim2.new(0.64, -12, 0, 20)
 	lbl.Position = UDim2.new(0, 9, 0, 3)
 	lbl.BackgroundTransparency = 1
 	lbl.TextColor3 = Color3.fromRGB(238, 244, 252)
@@ -540,8 +540,8 @@ local function addEditableSlider(parent, key, minV, maxV, initV, suffix, onChang
 	lbl.Parent = card
 
 	local inputBox = Instance.new("TextBox")
-	inputBox.Size = UDim2.new(0.3, 0, 0, 20)
-	inputBox.Position = UDim2.new(0.68, 0, 0, 3)
+	inputBox.Size = UDim2.new(0.32, 0, 0, 20)
+	inputBox.Position = UDim2.new(0.66, 0, 0, 3)
 	inputBox.BackgroundColor3 = Color3.fromRGB(14, 19, 31)
 	inputBox.TextColor3 = ACCENT_BRIGHT
 	inputBox.Font = Enum.Font.GothamBold
@@ -994,7 +994,7 @@ Players.PlayerRemoving:Connect(function(p)
 end)
 rebuildFriendsList()
 
--- === صفحة ESP مع مدى اللاعبين القريبين ===
+-- === صفحة ESP ===
 addToggle(pageEsp, "espToggle", false, Color3.fromRGB(52, 125, 225), function(v)
 	espEnabled = v
 	espContainer.Visible = v
@@ -1012,20 +1012,20 @@ addToggle(pageEsp, "espSkeleton", true, Color3.fromRGB(65, 105, 225), function(v
 	espSkeletonEnabled = v
 end)
 
--- === صفحة اللاعب ===
-addToggle(pagePlayer, "walkSpeedToggle", false, Color3.fromRGB(52, 125, 225), function(v)
+-- === صفحة اللاعب (أزرار مستقلة للركض والطيران + حد 1000 + كتابة من الكيبورد) ===
+addToggle(pagePlayer, "sprintToggleBtn", false, Color3.fromRGB(52, 125, 225), function(v)
 	walkSpeedActive = v
 end)
 
-addEditableSlider(pagePlayer, "walkSpeed", 16, 500, 16, "", function(v)
+addEditableSlider(pagePlayer, "walkSpeed", 1, 1000, 16, "", function(v)
 	customWalkSpeed = v
 end)
 
-local setFlyState = addToggle(pagePlayer, "flyToggle", false, Color3.fromRGB(52, 125, 225), function(v)
+local setFlyState = addToggle(pagePlayer, "flyToggleBtn", false, Color3.fromRGB(52, 125, 225), function(v)
 	flyEnabled = v
 end)
 
-addEditableSlider(pagePlayer, "flySpeed", 10, 1000, 60, "", function(v)
+addEditableSlider(pagePlayer, "flySpeed", 1, 1000, 60, "", function(v)
 	flySpeedVal = v
 end)
 
@@ -1137,7 +1137,7 @@ UserInputService.InputBegan:Connect(function(inp, gp)
 		return
 	end
 
-	if gp then return end
+	if gp or UserInputService:GetFocusedTextBox() then return end
 
 	if inp.KeyCode == binds.HideMenu then
 		if not openBtn.Visible then
