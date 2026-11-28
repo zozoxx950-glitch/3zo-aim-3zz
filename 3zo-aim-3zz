@@ -3,7 +3,6 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local Lighting = game:GetService("Lighting")
 
 local LocalPlayer = Players.LocalPlayer
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
@@ -55,8 +54,9 @@ local Dict = {
 		espSkeleton = "إظهار الهيكل (Skeleton)",
 		grabMapItemsBtn = "أخذ جميع أغراض الماب",
 		grabWeaponsBtn = "أخذ جميع الأسلحة",
-		grabItemsDone = "تم فحص/جلب أغراض الماب (%d)",
-		grabWeaponsDone = "تم فحص/جلب الأسلحة (%d)",
+		grabItemsDone = "تم فحص أغراض الماب (%d)",
+		grabWeaponsDone = "تم فحص الأسلحة (%d)",
+		grabBusy = "جاري الفحص...",
 		noclipToggleBtn = "اختراق الجدران (Noclip)",
 		tpToggleBtn = "انتقال بالماوس (Click TP)",
 		tpTriggerLbl = "زر الانتقال بالماوس",
@@ -109,8 +109,9 @@ local Dict = {
 		espSkeleton = "Skeleton ESP",
 		grabMapItemsBtn = "Grab All Map Items",
 		grabWeaponsBtn = "Grab All Weapons",
-		grabItemsDone = "Checked/grabbed map items (%d)",
-		grabWeaponsDone = "Checked/grabbed weapons (%d)",
+		grabItemsDone = "Checked map items (%d)",
+		grabWeaponsDone = "Checked weapons (%d)",
+		grabBusy = "Scanning...",
 		noclipToggleBtn = "Wall Clip (Noclip)",
 		tpToggleBtn = "Mouse Teleport (Click TP)",
 		tpTriggerLbl = "Mouse Teleport Key",
@@ -215,6 +216,7 @@ local customWalkSpeed = 16
 local walkSpeedActive = false
 local flyEnabled = false
 local flySpeedVal = 60
+local isCollecting = false
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "AzoCombatPlayerHub"
@@ -744,21 +746,16 @@ local weaponKeywords = {
 	"keycard", "baton", "cuff", "handcuff"
 }
 
-local function isWeaponTool(tool)
-	if not tool or not tool:IsA("Tool") then return false end
-	local nameLower = tool.Name:lower()
+local function isWeaponName(nameLower)
 	for _, kw in ipairs(weaponKeywords) do
 		if nameLower:find(kw, 1, true) then
 			return true
 		end
 	end
-	if tool:FindFirstChild("GunScript") or tool:FindFirstChild("Ammo") or tool:FindFirstChild("Damage") or tool:FindFirstChild("FireRemote") then
-		return true
-	end
 	return false
 end
 
-local function isPlayerOwnedInstance(inst, char)
+local function isPlayerOwned(inst, char)
 	for _, plr in ipairs(Players:GetPlayers()) do
 		if plr.Character and inst:IsDescendantOf(plr.Character) then
 			return true
@@ -771,112 +768,116 @@ local function isPlayerOwnedInstance(inst, char)
 	return char and inst:IsDescendantOf(char) or false
 end
 
-local function giveToolToPlayer(tool, char, backpack)
-	if not tool or not tool:IsA("Tool") then return false end
-	local ok = false
-	local hum = char and char:FindFirstChildWhichIsA("Humanoid")
+local function safePickupTool(tool, char, backpack)
+	if not tool or not tool.Parent or not tool:IsA("Tool") then return false end
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
-
 	local handle = tool:FindFirstChild("Handle") or tool:FindFirstChildWhichIsA("BasePart")
-	if handle and hrp and firetouchinterest then
+	local did = false
+
+	if handle and hrp and typeof(firetouchinterest) == "function" then
 		pcall(function()
 			firetouchinterest(hrp, handle, 0)
-			task.wait()
 			firetouchinterest(hrp, handle, 1)
-			ok = true
+			did = true
 		end)
 	end
 
-	if tool.Parent ~= backpack and tool.Parent ~= char then
-		local moved = pcall(function()
-			if backpack then
-				tool.Parent = backpack
-				ok = true
-			elseif hum then
-				hum:EquipTool(tool)
-				ok = true
-			end
+	if tool.Parent ~= backpack and tool.Parent ~= char and backpack then
+		pcall(function()
+			tool.Parent = backpack
+			did = true
 		end)
-		if not moved and backpack then
-			pcall(function()
-				local clone = tool:Clone()
-				clone.Parent = backpack
-				ok = true
-			end)
-		end
-	else
-		ok = true
 	end
 
-	return ok
+	return did
 end
 
-local function triggerPromptOrTouch(obj, char)
+local function safeTriggerInteract(obj, char)
+	if not obj or not obj.Parent then return false end
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
-	local touched = false
+	local did = false
 
-	if obj:IsA("ProximityPrompt") and fireproximityprompt then
+	if obj:IsA("ProximityPrompt") and typeof(fireproximityprompt) == "function" then
 		pcall(function()
 			fireproximityprompt(obj)
-			touched = true
+			did = true
 		end)
-	elseif obj:IsA("ClickDetector") and fireclickdetector then
+	elseif obj:IsA("ClickDetector") and typeof(fireclickdetector) == "function" then
 		pcall(function()
 			fireclickdetector(obj)
-			touched = true
+			did = true
 		end)
 	end
 
-	local part = obj:IsA("BasePart") and obj or (obj.Parent and obj.Parent:IsA("BasePart") and obj.Parent) or (obj.Parent and obj.Parent:FindFirstChildWhichIsA("BasePart"))
-	if part and hrp and firetouchinterest then
+	local part = (obj.Parent and obj.Parent:IsA("BasePart")) and obj.Parent or (obj.Parent and obj.Parent:FindFirstChildWhichIsA("BasePart"))
+	if part and hrp and typeof(firetouchinterest) == "function" then
 		pcall(function()
 			firetouchinterest(hrp, part, 0)
-			task.wait()
 			firetouchinterest(hrp, part, 1)
-			touched = true
+			did = true
 		end)
 	end
 
-	return touched
+	return did
 end
 
-local function collectByCategory(wantWeapons)
-	local char = LocalPlayer.Character
-	local backpack = LocalPlayer:FindFirstChildOfClass("Backpack")
-	local count = 0
-	local roots = {workspace, ReplicatedStorage, Lighting}
+local function collectByCategoryFast(wantWeapons, onComplete)
+	if isCollecting then return end
+	isCollecting = true
+	statusBar.Text = T("grabBusy")
 
-	for _, root in ipairs(roots) do
-		for _, desc in ipairs(root:GetDescendants()) do
-			if not isPlayerOwnedInstance(desc, char) then
-				if desc:IsA("Tool") then
-					local match = isWeaponTool(desc)
-					if match == wantWeapons then
-						if giveToolToPlayer(desc, char, backpack) then
-							count += 1
+	task.spawn(function()
+		local char = LocalPlayer.Character
+		local backpack = LocalPlayer:FindFirstChildOfClass("Backpack")
+		local count = 0
+		local processed = 0
+		local targets = {}
+
+		local function scanContainer(container)
+			if not container then return end
+			for _, obj in ipairs(container:GetDescendants()) do
+				if not isPlayerOwned(obj, char) then
+					if obj:IsA("Tool") then
+						local isW = isWeaponName(obj.Name:lower()) or (obj:FindFirstChild("GunScript") ~= nil) or (obj:FindFirstChild("Ammo") ~= nil)
+						if isW == wantWeapons then
+							table.insert(targets, {kind = "tool", obj = obj})
 						end
-					end
-				elseif desc:IsA("ProximityPrompt") or desc:IsA("ClickDetector") then
-					local parent = desc.Parent
-					local parentName = parent and parent.Name:lower() or ""
-					local isWeapPrompt = false
-					for _, kw in ipairs(weaponKeywords) do
-						if parentName:find(kw, 1, true) then
-							isWeapPrompt = true
-							break
-						end
-					end
-					if isWeapPrompt == wantWeapons then
-						if triggerPromptOrTouch(desc, char) then
-							count += 1
+					elseif obj:IsA("ProximityPrompt") or obj:IsA("ClickDetector") then
+						local pName = obj.Parent and obj.Parent.Name:lower() or ""
+						local isW = isWeaponName(pName)
+						if isW == wantWeapons then
+							table.insert(targets, {kind = "prompt", obj = obj})
 						end
 					end
 				end
+				processed += 1
+				if processed % 350 == 0 then
+					RunService.Heartbeat:Wait()
+				end
 			end
 		end
-	end
 
-	return count
+		scanContainer(workspace)
+		scanContainer(ReplicatedStorage)
+
+		for i, item in ipairs(targets) do
+			if item.kind == "tool" then
+				if safePickupTool(item.obj, char, backpack) then
+					count += 1
+				end
+			elseif item.kind == "prompt" then
+				if safeTriggerInteract(item.obj, char) then
+					count += 1
+				end
+			end
+			if i % 25 == 0 then
+				RunService.Heartbeat:Wait()
+			end
+		end
+
+		isCollecting = false
+		if onComplete then onComplete(count) end
+	end)
 end
 
 addToggle(pageAim, "aimToggle", false, Color3.fromRGB(52, 125, 225), function(v)
@@ -1178,13 +1179,15 @@ addToggle(pageEsp, "espSkeleton", true, Color3.fromRGB(65, 105, 225), function(v
 end)
 
 addBtn(pagePlayer, "grabMapItemsBtn", Color3.fromRGB(52, 125, 225), function()
-	local n = collectByCategory(false)
-	statusBar.Text = string.format(T("grabItemsDone"), n)
+	collectByCategoryFast(false, function(n)
+		statusBar.Text = string.format(T("grabItemsDone"), n)
+	end)
 end)
 
 addBtn(pagePlayer, "grabWeaponsBtn", Color3.fromRGB(65, 105, 225), function()
-	local n = collectByCategory(true)
-	statusBar.Text = string.format(T("grabWeaponsDone"), n)
+	collectByCategoryFast(true, function(n)
+		statusBar.Text = string.format(T("grabWeaponsDone"), n)
+	end)
 end)
 
 addToggle(pagePlayer, "noclipToggleBtn", false, Color3.fromRGB(52, 125, 225), function(v)
